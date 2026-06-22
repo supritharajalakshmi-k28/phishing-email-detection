@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhishShield | Phishing Email Detector</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom Style Sheet -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Background decorative glows -->
+        <div class="glow glow-1"></div>
+        <div class="glow glow-2"></div>
+
+        <!-- Header Section -->
+        <header class="app-header">
+            <div class="logo">
+                <i class="fa-solid fa-shield-halved logo-icon"></i>
+                <span class="logo-text">Phish<span class="highlight">Shield</span></span>
+            </div>
+            <p class="subtitle">AI-Powered Phishing & Legitimate Email Detector</p>
+        </header>
+
+        <!-- Main Centered Card Container -->
+        <main class="app-main-centered">
+            <section class="scanner-card card animate-fade-in">
+                <div class="card-header">
+                    <i class="fa-solid fa-envelope-open-text card-icon"></i>
+                    <h2>Email Content Scanner</h2>
+                </div>
+                <p class="instructions">Paste the email content below and click "Scan Email" to analyze it.</p>
+                
+                <div class="textarea-wrapper">
+                    <textarea id="email-textarea" placeholder="Paste email content here (e.g., subject, body, links)..." maxlength="50000"></textarea>
+                    <div class="textarea-footer">
+                        <span id="char-counter"><span id="char-count">0</span> characters</span>
+                        <button id="clear-btn" title="Clear input text"><i class="fa-solid fa-eraser"></i> Clear</button>
+                    </div>
+                </div>
+
+                <div class="action-bar">
+                    <button id="scan-btn" class="btn btn-primary">
+                        <span class="btn-text"><i class="fa-solid fa-wand-magic-sparkles"></i> Scan Email</span>
+                        <span class="spinner hidden"><i class="fa-solid fa-circle-notch fa-spin"></i> Scanning...</span>
+                    </button>
+                </div>
+
+                <!-- Results Block (Hidden initially, shown after scan) -->
+                <div id="results-block" class="results-block hidden">
+                    <div id="result-badge" class="result-badge">
+                        <i id="result-icon" class="fa-solid"></i>
+                        <span id="result-text">Safe Email</span>
+                    </div>
+                    
+                    <div class="reasons-container">
+                        <h3>Reasons for the Result</h3>
+                        <ul id="reasons-list" class="reasons-list">
+                            <!-- Populated dynamically -->
+                        </ul>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Footer Section -->
+        <footer class="app-footer">
+            <p>&copy; 2026 PhishShield Project. Developed using Python, Flask, Scikit-Learn (TF-IDF & Multinomial Naive Bayes).</p>
+        </footer>
+    </div>
+
+    <!-- Script Definitions -->
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const textarea = document.getElementById("email-textarea");
+            const charCount = document.getElementById("char-count");
+            const scanBtn = document.getElementById("scan-btn");
+            const btnText = scanBtn.querySelector(".btn-text");
+            const spinner = scanBtn.querySelector(".spinner");
+            const clearBtn = document.getElementById("clear-btn");
+            const resultsBlock = document.getElementById("results-block");
+            
+            // Results elements
+            const resultBadge = document.getElementById("result-badge");
+            const resultIcon = document.getElementById("result-icon");
+            const resultText = document.getElementById("result-text");
+            const reasonsList = document.getElementById("reasons-list");
+
+            // Character counter
+            textarea.addEventListener("input", () => {
+                charCount.textContent = textarea.value.length.toLocaleString();
+            });
+
+            // Clear button
+            clearBtn.addEventListener("click", () => {
+                textarea.value = "";
+                charCount.textContent = "0";
+                resultsBlock.classList.add("hidden");
+                textarea.focus();
+            });
+
+            // Scan Email Execution
+            scanBtn.addEventListener("click", async () => {
+                const textContent = textarea.value.trim();
+                if (!textContent) {
+                    alert("Please paste email content first.");
+                    return;
+                }
+
+                // Show loading state
+                scanBtn.disabled = true;
+                btnText.classList.add("hidden");
+                spinner.classList.remove("hidden");
+                resultsBlock.classList.add("hidden");
+
+                try {
+                    const response = await fetch("/predict", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({ email_text: textContent })
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("Failed to communicate with prediction model.");
+                    }
+
+                    const data = await response.json();
+                    
+                    // Display results
+                    resultsBlock.className = "results-block animate-fade-in";
+
+                    // Set classification styling
+                    if (data.prediction === "Phishing Email") {
+                        resultBadge.className = "result-badge result-phishing";
+                        resultIcon.className = "fa-solid fa-triangle-exclamation";
+                        resultText.textContent = "Phishing Email";
+                    } else {
+                        resultBadge.className = "result-badge result-safe";
+                        resultIcon.className = "fa-solid fa-circle-check";
+                        resultText.textContent = "Safe Email";
+                    }
+
+                    // Render reasons
+                    reasonsList.innerHTML = "";
+                    const reasons = [];
+
+                    // Map indicators to clean user-friendly reasons
+                    const indicatorMap = {
+                        "URLs / Web Links": "Suspicious URL found in the text",
+                        "Urgent Requests": "Urgent language detected (implied deadlines or penalties)",
+                        "Account Verification": "Login verification request found",
+                        "Login / Credentials Terms": "Login or credentials/password request found",
+                        "Suspicious Keywords": "Phishing-related keywords detected"
+                    };
+
+                    if (data.prediction === "Phishing Email") {
+                        let indicatorDetected = false;
+                        data.indicators.forEach(ind => {
+                            if (ind.detected) {
+                                indicatorDetected = true;
+                                const baseReason = indicatorMap[ind.category] || ind.category;
+                                const matchesStr = ind.matches.length > 0 ? ` (e.g., "${ind.matches.slice(0, 3).join(', ')}")` : '';
+                                reasons.push(`${baseReason}${matchesStr}`);
+                            }
+                        });
+                        if (!indicatorDetected) {
+                            reasons.push("Machine learning model identified language patterns typical of phishing scams");
+                        }
+                    } else {
+                        let indicatorDetected = false;
+                        data.indicators.forEach(ind => {
+                            if (ind.detected) {
+                                indicatorDetected = true;
+                                const baseReason = indicatorMap[ind.category] || ind.category;
+                                reasons.push(`Minor alert: ${baseReason} (classified as safe overall)`);
+                            }
+                        });
+                        if (!indicatorDetected) {
+                            reasons.push("No phishing indicators or suspicious patterns detected");
+                            reasons.push("Standard, non-urgent communication style recognized");
+                        } else {
+                            reasons.push("Model classified email as Safe based on overall context and content distribution");
+                        }
+                    }
+
+                    reasons.forEach(r => {
+                        const li = document.createElement("li");
+                        li.innerHTML = escapeHtml(r);
+                        reasonsList.appendChild(li);
+                    });
+
+                } catch (error) {
+                    console.error("Error running email scan:", error);
+                    alert("An error occurred during scanning. Check backend logs.");
+                } finally {
+                    // Reset button loading state
+                    scanBtn.disabled = false;
+                    btnText.classList.remove("hidden");
+                    spinner.classList.add("hidden");
+                }
+            });
+
+            // Helper to escape HTML tags and script injections
+            function escapeHtml(text) {
+                const map = {
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    '"': '&quot;',
+                    "'": '&#039;'
+                };
+                return text.replace(/[&<>"']/g, function(m) { return map[m]; });
+            }
+        });
+    </script>
+</body>
+</html>
